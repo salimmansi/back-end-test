@@ -61,6 +61,12 @@ func (uc importAds) importAds(ctx context.Context, req ImportAdsRequest) ([]doma
 		return nil, fmt.Errorf("unable to import %d ads: %w", len(req.Ads), ErrTooManyAds)
 	}
 
+	for i, ad := range req.Ads {
+		if err := domain.ValidateAd(ad.Title, ad.PriceCents, ad.PhotoURL); err != nil {
+			return nil, fmt.Errorf("ad at index %d: %w", i, err)
+		}
+	}
+
 	tx, err := uc.adDAO.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("unable to import ads: %w", err)

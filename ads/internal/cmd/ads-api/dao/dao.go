@@ -15,7 +15,7 @@ type Store interface {
 	GetAdByID(ctx context.Context, id domain.AdID) (domain.Ad, error)
 	// DeleteAd permanently deletes an ad owned by the given user. It returns ErrNotFound when no ad matches both the identifier and the owner.
 	DeleteAd(ctx context.Context, id domain.AdID, ownerID domain.UserID) error
-	// SearchAds returns all ads matching the filters.
+	// SearchAds returns the ads matching the filters, newest first.
 	SearchAds(ctx context.Context, req SearchAdsRequest) ([]domain.Ad, error)
 }
 
@@ -45,12 +45,16 @@ type Tx interface {
 	Rollback() error
 }
 
-// SearchAdsRequest describes an ad search. Nil pointers and empty strings mean "no filter on this field".
+// SearchAdsRequest describes an ad search. Zero values mean "no filter on this field".
 type SearchAdsRequest struct {
 	OwnerID       domain.UserID
 	MinPriceCents int64
 	MaxPriceCents int64
 	Title         string
+	// After excludes the ads up to this position in the list.
+	After *domain.AdCursor
+	// Limit is the maximum number of ads to return. It is mandatory.
+	Limit int
 }
 
 // CreateAdRequest carries the data needed to create an ad.

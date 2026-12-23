@@ -1,12 +1,15 @@
 package http
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"unicode/utf8"
 
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/respond"
 )
 
 // maxIdempotencyKeyLength bounds what a client can make us store and index.
@@ -24,8 +27,7 @@ type importAdsResponse struct {
 func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var body importAdsBody
-		if err := decodeBody(r, &body); err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+		if !readBody(rw, r, &body) {
 			return
 		}
 
@@ -35,15 +37,15 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 			Ads:            make([]usecase.ImportedAd, 0, len(body.Ads)),
 		}
 
-		if len(req.IdempotencyKey) > maxIdempotencyKeyLength {
-			rw.WriteHeader(http.StatusBadRequest)
+		if len(req.IdempotencyKey) > maxIdempotencyKeyLength || !utf8.ValidString(req.IdempotencyKey) {
+			respond.Error(rw, http.StatusBadRequest, "Idempotency-Key is invalid")
 			return
 		}
 
-		for _, item := range body.Ads {
+		for i, item := range body.Ads {
 			priceCents, err := item.priceCents()
 			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
+				respond.Error(rw, http.StatusBadRequest, fmt.Sprintf("ad at index %d: %s", i, err))
 				return
 			}
 
@@ -58,11 +60,13 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 		if err != nil {
 			switch {
 			case errors.Is(err, usecase.ErrTooManyAds):
-				rw.WriteHeader(http.StatusRequestEntityTooLarge)
+				respond.Error(rw, http.StatusRequestEntityTooLarge, fmt.Sprintf("at most %d ads can be imported at once", usecase.MaxImportedAds))
 			case errors.Is(err, usecase.ErrIdempotencyKeyReused):
-				rw.WriteHeader(http.StatusUnprocessableEntity)
+				respond.Error(rw, http.StatusUnprocessableEntity, usecase.ErrIdempotencyKeyReused.Error())
+			case errors.Is(err, domain.ErrInvalidAd):
+				respond.Error(rw, http.StatusBadRequest, err.Error())
 			default:
-				rw.WriteHeader(http.StatusInternalServerError)
+				internalError(rw, r, err)
 			}
 
 			return
@@ -73,8 +77,6 @@ func handlerImportAds(importAds usecase.ImportAdsFunc) http.HandlerFunc {
 			ids = append(ids, int64(id))
 		}
 
-		rw.Header().Set("Content-Type", "application/json")
-		rw.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(rw).Encode(importAdsResponse{IDs: ids})
+		respond.JSON(rw, http.StatusCreated, importAdsResponse{IDs: ids})
 	}
 }

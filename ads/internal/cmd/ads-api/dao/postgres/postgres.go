@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -107,22 +108,14 @@ func (d *DAO) Rollback() error {
 	return nil
 }
 
-// SearchAds returns all ads matching the filters.
-func (d *DAO) SearchAds(ctx context.Context, req adsdao.SearchAdsRequest) ([]domain.Ad, error) {
-	const query = `
-		SELECT ` + adColumns + `
-		FROM ads
-		WHERE ($1 = '' OR user_id::text = $1)
-		  AND ($2 = 0 OR price_cents >= $2)
-		  AND ($3 = 0 OR price_cents <= $3)
-		  AND ($4 = '' OR title ILIKE '%' || $4 || '%')`
+// likeEscaper escapes the wildcards of LIKE patterns, so that a search for "100%" finds this exact text.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-	rows, err := d.runner().QueryContext(ctx, query,
-		req.OwnerID,
-		req.MinPriceCents,
-		req.MaxPriceCents,
-		req.Title,
-	)
+// SearchAds returns the ads matching the filters, newest first.
+func (d *DAO) SearchAds(ctx context.Context, req adsdao.SearchAdsRequest) ([]domain.Ad, error) {
+	query, args := searchAdsQuery(req)
+
+	rows, err := d.runner().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("unable to search ads: %w", err)
 	}
@@ -143,6 +136,53 @@ func (d *DAO) SearchAds(ctx context.Context, req adsdao.SearchAdsRequest) ([]dom
 	}
 
 	return ads, nil
+}
+
+// searchAdsQuery only includes the filters in use, so that PostgreSQL can pick the matching index. Values are always passed as arguments.
+func searchAdsQuery(req adsdao.SearchAdsRequest) (string, []any) {
+	var (
+		conditions []string
+		args       []any
+	)
+
+	where := func(condition string, values ...any) {
+		placeholders := make([]any, 0, len(values))
+		for _, value := range values {
+			args = append(args, value)
+			placeholders = append(placeholders, len(args))
+		}
+
+		conditions = append(conditions, fmt.Sprintf(condition, placeholders...))
+	}
+
+	if req.OwnerID != "" {
+		where("user_id = $%d::uuid", string(req.OwnerID))
+	}
+
+	if req.MinPriceCents != 0 {
+		where("price_cents >= $%d", req.MinPriceCents)
+	}
+
+	if req.MaxPriceCents != 0 {
+		where("price_cents <= $%d", req.MaxPriceCents)
+	}
+
+	if req.Title != "" {
+		where("title ILIKE $%d", "%"+likeEscaper.Replace(req.Title)+"%")
+	}
+
+	if req.After != nil {
+		where("(created_at, id) < ($%d::timestamptz, $%d::bigint)", req.After.CreatedAt, int64(req.After.ID))
+	}
+
+	query := `SELECT ` + adColumns + ` FROM ads`
+	if len(conditions) > 0 {
+		query += ` WHERE ` + strings.Join(conditions, ` AND `)
+	}
+
+	args = append(args, req.Limit)
+
+	return query + fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args)), args
 }
 
 // GetAdByID returns a single ad, or dao.ErrNotFound.

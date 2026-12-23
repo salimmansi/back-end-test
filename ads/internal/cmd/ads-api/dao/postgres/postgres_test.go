@@ -34,10 +34,10 @@ func TestSearchAds(t *testing.T) {
 			AddRow(int64(1), "bike", int64(5000), "https://example.com/bike.jpg", "user-1", createdAt).
 			AddRow(int64(2), "scooter", int64(12000), "https://example.com/scooter.jpg", "user-2", createdAt)
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "").
+			WithArgs(10).
 			WillReturnRows(rows)
 
-		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{})
+		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{Limit: 10})
 
 		require.NoError(t, err)
 		require.Len(t, got, 2)
@@ -51,10 +51,10 @@ func TestSearchAds(t *testing.T) {
 	t.Run("returns nil when no ads match", func(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "bike").
+			WithArgs("%bike%", 10).
 			WillReturnRows(sqlmock.NewRows(adCols))
 
-		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{Title: "bike"})
+		got, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{Title: "bike", Limit: 10})
 
 		require.NoError(t, err)
 		assert.Nil(t, got)
@@ -65,15 +65,35 @@ func TestSearchAds(t *testing.T) {
 		dao, mock := newMockDAO(t)
 		boom := errors.New("db down")
 		mock.ExpectQuery("SELECT").
-			WithArgs("", int64(0), int64(0), "").
+			WithArgs(10).
 			WillReturnError(boom)
 
-		_, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{})
+		_, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{Limit: 10})
 
 		require.Error(t, err)
 		assert.ErrorIs(t, err, boom)
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+func TestSearchAdsQuery(t *testing.T) {
+	createdAt := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	query, args := searchAdsQuery(adsdao.SearchAdsRequest{Limit: 10})
+	assert.Equal(t, "SELECT "+adColumns+" FROM ads ORDER BY created_at DESC, id DESC LIMIT $1", query)
+	assert.Equal(t, []any{10}, args)
+
+	query, args = searchAdsQuery(adsdao.SearchAdsRequest{
+		OwnerID:       "user-1",
+		MinPriceCents: 100,
+		MaxPriceCents: 200,
+		Title:         `50%_\`,
+		After:         &domain.AdCursor{CreatedAt: createdAt, ID: 42},
+		Limit:         10,
+	})
+	assert.Equal(t, "SELECT "+adColumns+" FROM ads WHERE user_id = $1::uuid AND price_cents >= $2 AND price_cents <= $3 AND title ILIKE $4"+
+		" AND (created_at, id) < ($5::timestamptz, $6::bigint) ORDER BY created_at DESC, id DESC LIMIT $7", query)
+	assert.Equal(t, []any{"user-1", int64(100), int64(200), `%50\%\_\\%`, createdAt, int64(42), 10}, args)
 }
 
 func TestGetAdByID(t *testing.T) {

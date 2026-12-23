@@ -57,6 +57,12 @@ func TestCreateAd(t *testing.T) {
 		assert.Equal(t, domain.AdID(7), got)
 	})
 
+	t.Run("refuses an invalid ad without using the quota", func(t *testing.T) {
+		_, err := usecase.NewCreateAdFunc(mock.New(t))(ctx, usecase.CreateAdRequest{OwnerID: owner})
+
+		assert.ErrorIs(t, err, domain.ErrInvalidAd)
+	})
+
 	t.Run("refuses the sixth ad until the oldest publication expires", func(t *testing.T) {
 		m := newMock(t, 1*time.Hour, 2*time.Hour, 3*time.Hour, 4*time.Hour, 5*time.Hour)
 

@@ -68,7 +68,12 @@ func priceFilterCents(query url.Values, name string) (int64, error) {
 		parsed, err := parsePrice(euros)
 		return int64(parsed), err
 	case cents != "":
-		return strconv.ParseInt(cents, 10, 64)
+		parsed, err := strconv.ParseInt(cents, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("%s_cents %q is not a valid amount", name, cents)
+		}
+
+		return parsed, nil
 	default:
 		return 0, nil
 	}

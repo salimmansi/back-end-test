@@ -32,7 +32,7 @@ func TestHandlerGetAd(t *testing.T) {
 			Title:     "mountain bike",
 			Price:     15000,
 			PhotoURL:  "https://example.com/bike.jpg",
-			UserID:    "user-1",
+			UserID:    testUserID,
 			CreatedAt: createdAt,
 		}
 		srv := newGetAdServer(func(_ context.Context, id domain.AdID) (usecase.AdDetails, error) {
@@ -54,7 +54,7 @@ func TestHandlerGetAd(t *testing.T) {
 		assert.Equal(t, price(15000), got.Price)
 		assert.Equal(t, int64(15000), got.PriceCents)
 		assert.Equal(t, "https://example.com/bike.jpg", got.PhotoURL)
-		assert.Equal(t, "user-1", got.UserID)
+		assert.Equal(t, testUserID, got.UserID)
 		assert.Equal(t, "alice", got.Username)
 		assert.Equal(t, createdAt, got.CreatedAt)
 	})

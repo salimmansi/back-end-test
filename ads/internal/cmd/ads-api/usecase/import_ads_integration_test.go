@@ -48,15 +48,17 @@ func TestImportAdsIntegration(t *testing.T) {
 	countAds := func(t *testing.T, owner domain.UserID) int {
 		t.Helper()
 
-		ads, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{OwnerID: owner})
+		ads, err := dao.SearchAds(ctx, adsdao.SearchAdsRequest{OwnerID: owner, Limit: 100})
 		require.NoError(t, err)
 
 		return len(ads)
 	}
 
-	valid := []usecase.ImportedAd{{Title: "bike", PriceCents: 5000}, {Title: "car", PriceCents: 200000}}
-	// PostgreSQL refuses a NUL character in a text: the second ad fails after the first one was inserted.
-	failing := []usecase.ImportedAd{valid[0], {Title: "\x00"}}
+	const photo = "https://example.com/photo.jpg"
+
+	valid := []usecase.ImportedAd{{Title: "bike", PriceCents: 5000, PhotoURL: photo}, {Title: "car", PriceCents: 200000, PhotoURL: photo}}
+	// PostgreSQL refuses a text that is not valid UTF-8: the second ad fails after the first one was inserted.
+	failing := []usecase.ImportedAd{valid[0], {Title: "\xff", PhotoURL: photo}}
 
 	t.Run("a failed import leaves nothing behind and can be retried", func(t *testing.T) {
 		owner := newUserID()

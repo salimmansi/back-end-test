@@ -53,7 +53,7 @@ func TestHandlerCreateAd(t *testing.T) {
 		})
 		defer srv.Close()
 
-		resp := postJSON(t, srv.URL+"/ads", validBody, "user-1")
+		resp := postJSON(t, srv.URL+"/ads", validBody, testUserID)
 		defer resp.Body.Close()
 
 		assert.Equal(t, http.StatusCreated, resp.StatusCode)
@@ -72,11 +72,11 @@ func TestHandlerCreateAd(t *testing.T) {
 		})
 		defer srv.Close()
 
-		resp := postJSON(t, srv.URL+"/ads", validBody, "user-42")
+		resp := postJSON(t, srv.URL+"/ads", validBody, testUserID)
 		defer resp.Body.Close()
 
 		assert.Equal(t, http.StatusCreated, resp.StatusCode)
-		assert.Equal(t, domain.UserID("user-42"), received.OwnerID)
+		assert.Equal(t, domain.UserID(testUserID), received.OwnerID)
 		assert.Equal(t, "mountain bike", received.Title)
 		assert.Equal(t, int64(15000), received.PriceCents)
 		assert.Equal(t, "https://example.com/bike.jpg", received.PhotoURL)
@@ -105,7 +105,7 @@ func TestHandlerCreateAd(t *testing.T) {
 		req, err := http.NewRequest(http.MethodPost, srv.URL+"/ads", bytes.NewBufferString("not json"))
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "user-1")
+		req.Header.Set("Authorization", testUserID)
 
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
@@ -130,7 +130,7 @@ func TestHandlerCreateAd(t *testing.T) {
 			})
 			defer srv.Close()
 
-			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(tt.body), "user-1")
+			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(tt.body), testUserID)
 			defer resp.Body.Close()
 
 			assert.Equal(t, http.StatusCreated, resp.StatusCode)
@@ -150,12 +150,27 @@ func TestHandlerCreateAd(t *testing.T) {
 			})
 			defer srv.Close()
 
-			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(body), "user-1")
+			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(body), testUserID)
 			defer resp.Body.Close()
 
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		})
 	}
+
+	t.Run("returns 400 with the reason when the ad is invalid", func(t *testing.T) {
+		srv := newCreateAdServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
+			return 0, domain.ValidateAd("", 0, "")
+		})
+		defer srv.Close()
+
+		resp := postJSON(t, srv.URL+"/ads", validBody, testUserID)
+		defer resp.Body.Close()
+
+		var got map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Equal(t, "invalid ad: title is required", got["error"])
+	})
 
 	t.Run("returns 429 with Retry-After when the quota is exceeded", func(t *testing.T) {
 		srv := newCreateAdServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
@@ -163,7 +178,7 @@ func TestHandlerCreateAd(t *testing.T) {
 		})
 		defer srv.Close()
 
-		resp := postJSON(t, srv.URL+"/ads", validBody, "user-1")
+		resp := postJSON(t, srv.URL+"/ads", validBody, testUserID)
 		defer resp.Body.Close()
 
 		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
@@ -176,7 +191,7 @@ func TestHandlerCreateAd(t *testing.T) {
 		})
 		defer srv.Close()
 
-		resp := postJSON(t, srv.URL+"/ads", validBody, "user-1")
+		resp := postJSON(t, srv.URL+"/ads", validBody, testUserID)
 		defer resp.Body.Close()
 
 		assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)

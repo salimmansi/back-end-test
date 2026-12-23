@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestCreateAdIntegration(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range count {
 			wg.Go(func() {
-				ids[i], errs[i] = createAd(ctx, usecase.CreateAdRequest{Title: "bike", PriceCents: 5000, OwnerID: owner})
+				ids[i], errs[i] = createAd(ctx, usecase.CreateAdRequest{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/bike.jpg", OwnerID: owner})
 			})
 		}
 		wg.Wait()
@@ -69,7 +70,7 @@ func TestCreateAdIntegration(t *testing.T) {
 	t.Run("imports ignore the quota and do not use it", func(t *testing.T) {
 		owner := newUserID()
 		importAds := usecase.NewImportAdsFunc(dao)
-		req := usecase.ImportAdsRequest{OwnerID: owner, Ads: make([]usecase.ImportedAd, 10)}
+		req := usecase.ImportAdsRequest{OwnerID: owner, Ads: slices.Repeat([]usecase.ImportedAd{{Title: "bike", PhotoURL: "https://example.com/bike.jpg"}}, 10)}
 
 		_, err := importAds(ctx, req)
 		require.NoError(t, err)

@@ -2,10 +2,14 @@ package http
 
 import (
 	"net/http"
+	"time"
 
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
 )
+
+// requestTimeout is shorter than the write timeout of the server, so that a slow request still gets an answer.
+const requestTimeout = 10 * time.Second
 
 // Usecases groups the business functions the HTTP layer depends on.
 type Usecases struct {
@@ -30,5 +34,5 @@ func NewRouter(usecases Usecases) http.Handler {
 		rw.WriteHeader(http.StatusOK)
 	})
 
-	return mux
+	return middleware.Timeout(mux, requestTimeout)
 }

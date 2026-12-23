@@ -7,6 +7,7 @@ import (
 	adsdao "github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/dao"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/respond"
 )
 
 // handlerDeleteAd serves DELETE /ads/{adID}.
@@ -14,7 +15,7 @@ func handlerDeleteAd(deleteAd usecase.DeleteAdFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		adID, err := adIDFromURL(r)
 		if err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+			respond.Error(rw, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -27,11 +28,11 @@ func handlerDeleteAd(deleteAd usecase.DeleteAdFunc) http.HandlerFunc {
 		case err == nil:
 			rw.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, adsdao.ErrNotFound):
-			rw.WriteHeader(http.StatusNotFound)
+			respond.Error(rw, http.StatusNotFound, adsdao.ErrNotFound.Error())
 		case errors.Is(err, usecase.ErrNotOwner):
-			rw.WriteHeader(http.StatusForbidden)
+			respond.Error(rw, http.StatusForbidden, usecase.ErrNotOwner.Error())
 		default:
-			rw.WriteHeader(http.StatusInternalServerError)
+			internalError(rw, r, err)
 		}
 	}
 }

@@ -41,14 +41,14 @@ func TestHandlerDeleteAd(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var received usecase.DeleteAdRequest
 
-			rec := serve("/ads/42", "user-1", func(_ context.Context, req usecase.DeleteAdRequest) error {
+			rec := serve("/ads/42", testUserID, func(_ context.Context, req usecase.DeleteAdRequest) error {
 				received = req
 				return tt.err
 			})
 
 			assert.Equal(t, tt.want, rec.Code)
-			assert.Empty(t, rec.Body.String())
-			assert.Equal(t, usecase.DeleteAdRequest{AdID: 42, RequesterID: "user-1"}, received)
+			assert.NotContains(t, rec.Body.String(), "db down")
+			assert.Equal(t, usecase.DeleteAdRequest{AdID: 42, RequesterID: testUserID}, received)
 		})
 	}
 
@@ -56,7 +56,7 @@ func TestHandlerDeleteAd(t *testing.T) {
 		name, path, userID string
 		want               int
 	}{
-		{name: "returns 400 when adID is not a number", path: "/ads/abc", userID: "user-1", want: http.StatusBadRequest},
+		{name: "returns 400 when adID is not a number", path: "/ads/abc", userID: testUserID, want: http.StatusBadRequest},
 		{name: "returns 401 when Authorization header is missing", path: "/ads/42", want: http.StatusUnauthorized},
 	}
 	for _, tt := range rejected {

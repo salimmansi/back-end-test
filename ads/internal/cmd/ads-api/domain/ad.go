@@ -23,5 +23,11 @@ type Ad struct {
 	CreatedAt time.Time
 }
 
+// AdCursor is a position in the list of ads, which is sorted from the newest to the oldest.
+type AdCursor struct {
+	CreatedAt time.Time
+	ID        AdID
+}
+
 // String returns the decimal representation of the identifier.
 func (id AdID) String() string { return strconv.FormatInt(int64(id), 10) }

@@ -18,11 +18,11 @@ import (
 func TestImportAds(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("connection reset")
-	bike := adsdao.CreateAdRequest{Title: "bike", PriceCents: 5000, PhotoURL: "u1", OwnerID: "user-1"}
-	car := adsdao.CreateAdRequest{Title: "car", PriceCents: 200000, PhotoURL: "u2", OwnerID: "user-1"}
+	bike := adsdao.CreateAdRequest{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/1.jpg", OwnerID: "user-1"}
+	car := adsdao.CreateAdRequest{Title: "car", PriceCents: 200000, PhotoURL: "https://example.com/2.jpg", OwnerID: "user-1"}
 	req := usecase.ImportAdsRequest{OwnerID: "user-1", Ads: []usecase.ImportedAd{
-		{Title: "bike", PriceCents: 5000, PhotoURL: "u1"},
-		{Title: "car", PriceCents: 200000, PhotoURL: "u2"},
+		{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/1.jpg"},
+		{Title: "car", PriceCents: 200000, PhotoURL: "https://example.com/2.jpg"},
 	}}
 	keyed := req
 	keyed.IdempotencyKey = "key-1"
@@ -72,6 +72,15 @@ func TestImportAds(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Empty(t, got)
+	})
+
+	t.Run("imports nothing when one of the ads is invalid", func(t *testing.T) {
+		invalid := usecase.ImportAdsRequest{OwnerID: "user-1", Ads: []usecase.ImportedAd{req.Ads[0], {Title: ""}}}
+
+		_, err := usecase.NewImportAdsFunc(mock.New(t))(ctx, invalid)
+
+		require.ErrorIs(t, err, domain.ErrInvalidAd)
+		assert.ErrorContains(t, err, "index 1")
 	})
 
 	t.Run("refuses too many ads", func(t *testing.T) {

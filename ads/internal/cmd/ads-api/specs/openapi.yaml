@@ -21,7 +21,7 @@ paths:
 
   /ads:
     get:
-      summary: List ads
+      summary: List ads, newest first
       operationId: listAds
       tags: [ads]
       parameters:
@@ -69,15 +69,32 @@ paths:
             format: int64
             minimum: 0
           example: 50000
+        - name: limit
+          in: query
+          description: Maximum number of ads to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+        - name: cursor
+          in: query
+          description: next_cursor of the previous page. Its content is opaque.
+          schema:
+            type: string
       responses:
         "200":
-          description: List of matching ads (may be empty).
+          description: Page of matching ads (may be empty).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ListAdsResponse"
         "400":
-          description: Invalid query parameter (e.g. non-numeric price).
+          description: Invalid query parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
     post:
       summary: Create an ad
@@ -99,11 +116,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateAdResponse"
         "400":
-          description: Malformed body, unknown field, or invalid price.
+          description: Malformed body, unknown field, empty title, invalid price or photo URL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Missing Authorization header.
+          description: Missing or invalid Authorization header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           description: The user already created 5 ads through this endpoint in the last 24 hours. Imported ads do not count, and deleting an ad does not give its slot back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
           headers:
             Retry-After:
               description: Seconds to wait before the next ad can be created.
@@ -111,6 +140,10 @@ paths:
                 type: integer
         "500":
           description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /ads/import:
     post:
@@ -142,15 +175,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ImportAdsResponse"
         "400":
-          description: Malformed body, unknown field, invalid price, or Idempotency-Key too long. No ad is created.
+          description: Malformed body, invalid ad, or invalid Idempotency-Key. No ad is created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Missing Authorization header.
+          description: Missing or invalid Authorization header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "413":
-          description: More than 1000 ads. No ad is created.
+          description: More than 1000 ads, or body larger than 1 MiB. No ad is created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
           description: The Idempotency-Key was already used for different ads. No ad is created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Unexpected server error. No ad is created, unless the connection was lost while committing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /ads/{adID}:
     get:
@@ -174,10 +227,22 @@ paths:
                 $ref: "#/components/schemas/AdDetails"
         "400":
           description: adID is not a valid integer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: No ad exists with this ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
     delete:
       summary: Delete an ad
@@ -199,14 +264,34 @@ paths:
           description: Ad deleted.
         "400":
           description: adID is not a valid integer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "401":
-          description: Missing Authorization header.
+          description: Missing or invalid Authorization header.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "403":
           description: The ad belongs to another user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "404":
           description: No ad exists with this ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "500":
           description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
 components:
   securitySchemes:
@@ -214,9 +299,18 @@ components:
       type: apiKey
       in: header
       name: Authorization
-      description: The caller's user ID. No token validation is performed — the value is used as-is as the owner identifier.
+      description: The caller's user ID, a UUID. No token validation is performed.
 
   schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Reason of the failure, for developers.
+          example: "invalid ad: title is required"
+
     Ad:
       type: object
       required: [id, title, price, price_cents, photo_url, user_id, created_at]
@@ -267,6 +361,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Ad"
+        next_cursor:
+          type: string
+          description: Value of cursor to get the next page. Absent on the last page.
 
     CreateAdBody:
       type: object

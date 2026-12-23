@@ -64,6 +64,20 @@ curl -s -X DELETE http://localhost:8080/ads/1 \
   -H 'Authorization: 00000000-0000-0000-0000-000000000002'
 ```
 
+## Listing ads
+
+`GET /ads` returns the newest ads first, **at most 100 per response** (`limit` lowers it). When there are more, the response contains `next_cursor`: send it back as `cursor`, with the same filters, to get the next page.
+
+```bash
+curl -s 'http://localhost:8080/ads?title=bike&limit=20&cursor=<next_cursor>'
+```
+
+Clients that relied on getting every ad in a single response must follow `next_cursor`.
+
+## Errors
+
+Errors have a JSON body: `{"error": "invalid ad: title is required"}`. The cause of a `500` is only written to the logs.
+
 ## Publication quota
 
 A user can create at most 5 ads per rolling 24 hours through `POST /ads`. Beyond that, the API answers `429` with a `Retry-After` header, in seconds.
@@ -98,7 +112,7 @@ It can be removed once the web app and every supported mobile version use `price
 
 ## Authentication
 
-To pass authentication information to a call, simply add the `Authorization` header with the user ID in plain text.
+To pass authentication information to a call, simply add the `Authorization` header with the user ID (a UUID) in plain text.
 
 It will be extracted by the service.
 

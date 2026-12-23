@@ -15,148 +15,99 @@ import (
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 )
 
-func newListAdsServer(fn usecase.ListAdsFunc) *httptest.Server {
-	mux := http.NewServeMux()
-	mux.Handle("GET /ads", handlerListAds(fn))
-	return httptest.NewServer(mux)
-}
-
 func TestHandlerListAds(t *testing.T) {
-	createdAt := time.Date(2024, 3, 1, 12, 0, 0, 0, time.UTC)
+	createdAt := time.Date(2024, 3, 1, 12, 0, 0, 123456000, time.UTC)
+
+	serve := func(query string, listAds usecase.ListAdsFunc) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		NewRouter(Usecases{ListAds: listAds}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ads"+query, nil))
+
+		return rec
+	}
 
 	t.Run("returns 200 with ads JSON on success", func(t *testing.T) {
-		ads := []domain.Ad{
-			{ID: 1, Title: "bike", Price: 5000, PhotoURL: "https://example.com/bike.jpg", UserID: "user-1", CreatedAt: createdAt},
-			{ID: 2, Title: "scooter", Price: 12000, PhotoURL: "https://example.com/scooter.jpg", UserID: "user-2", CreatedAt: createdAt},
-		}
-		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {
-			return ads, nil
+		rec := serve("", func(context.Context, usecase.ListAdsRequest) (usecase.AdPage, error) {
+			return usecase.AdPage{Ads: []domain.Ad{
+				{ID: 1, Title: "bike", Price: 5050, PhotoURL: "https://example.com/bike.jpg", UserID: testUserID, CreatedAt: createdAt},
+			}}, nil
 		})
-		defer srv.Close()
 
-		resp, err := http.Get(srv.URL + "/ads")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-
-		var got listAdsResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
-		require.Len(t, got.Ads, 2)
-		assert.Equal(t, int64(1), got.Ads[0].ID)
-		assert.Equal(t, "bike", got.Ads[0].Title)
-		assert.Equal(t, price(5000), got.Ads[0].Price)
-		assert.Equal(t, int64(5000), got.Ads[0].PriceCents)
-		assert.Equal(t, int64(2), got.Ads[1].ID)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"ads":[{
+			"id": 1, "title": "bike", "price": 50.50, "price_cents": 5050, "photo_url": "https://example.com/bike.jpg",
+			"user_id": "00000000-0000-0000-0000-000000000001", "created_at": "2024-03-01T12:00:00.123456Z"
+		}]}`, rec.Body.String())
 	})
 
 	t.Run("returns 200 with empty ads array when no results", func(t *testing.T) {
-		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {
-			return nil, nil
-		})
-		defer srv.Close()
+		rec := serve("", func(context.Context, usecase.ListAdsRequest) (usecase.AdPage, error) { return usecase.AdPage{}, nil })
 
-		resp, err := http.Get(srv.URL + "/ads")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-
-		var got listAdsResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
-		assert.Empty(t, got.Ads)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"ads":[]}`, rec.Body.String())
 	})
 
-	t.Run("forwards query params to the usecase", func(t *testing.T) {
-		var received usecase.ListAdsRequest
-		srv := newListAdsServer(func(_ context.Context, req usecase.ListAdsRequest) ([]domain.Ad, error) {
-			received = req
-			return nil, nil
-		})
-		defer srv.Close()
+	for query, want := range map[string]usecase.ListAdsRequest{
+		"": {},
+		"?title=bike&user_id=" + testUserID + "&min_price_cents=1000&max_price_cents=50000&limit=20": {
+			Title: "bike", OwnerID: testUserID, MinPriceCents: 1000, MaxPriceCents: 50000, Limit: 20,
+		},
+		"?min_price=10.29&max_price=500": {MinPriceCents: 1029, MaxPriceCents: 50000},
+	} {
+		t.Run("forwards query params to the usecase: "+query, func(t *testing.T) {
+			var received usecase.ListAdsRequest
 
-		resp, err := http.Get(srv.URL + "/ads?title=bike&user_id=user-3&min_price_cents=1000&max_price_cents=50000")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Equal(t, "bike", received.Title)
-		assert.Equal(t, domain.UserID("user-3"), received.OwnerID)
-		assert.Equal(t, int64(1000), received.MinPriceCents)
-		assert.Equal(t, int64(50000), received.MaxPriceCents)
-	})
-
-	t.Run("accepts price filters in euros", func(t *testing.T) {
-		var received usecase.ListAdsRequest
-		srv := newListAdsServer(func(_ context.Context, req usecase.ListAdsRequest) ([]domain.Ad, error) {
-			received = req
-			return nil, nil
-		})
-		defer srv.Close()
-
-		resp, err := http.Get(srv.URL + "/ads?min_price=10.29&max_price=500")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Equal(t, usecase.ListAdsRequest{MinPriceCents: 1029, MaxPriceCents: 50000}, received)
-	})
-
-	for _, query := range []string{"min_price=abc", "max_price=1.999", "min_price=10&min_price_cents=1000"} {
-		t.Run("returns 400 on "+query, func(t *testing.T) {
-			srv := newListAdsServer(func(context.Context, usecase.ListAdsRequest) ([]domain.Ad, error) {
-				t.Error("usecase should not be called")
-				return nil, nil
+			rec := serve(query, func(_ context.Context, req usecase.ListAdsRequest) (usecase.AdPage, error) {
+				received = req
+				return usecase.AdPage{}, nil
 			})
-			defer srv.Close()
 
-			resp, err := http.Get(srv.URL + "/ads?" + query)
-			require.NoError(t, err)
-			defer resp.Body.Close()
-
-			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, want, received)
 		})
 	}
 
-	t.Run("returns 400 when min_price_cents is not a number", func(t *testing.T) {
-		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {
-			t.Fatal("usecase should not be called")
-			return nil, nil
+	t.Run("accepts the cursor it returned", func(t *testing.T) {
+		next := domain.AdCursor{CreatedAt: createdAt, ID: 42}
+
+		rec := serve("", func(context.Context, usecase.ListAdsRequest) (usecase.AdPage, error) {
+			return usecase.AdPage{Next: &next}, nil
 		})
-		defer srv.Close()
 
-		resp, err := http.Get(srv.URL + "/ads?min_price_cents=not-a-number")
-		require.NoError(t, err)
-		defer resp.Body.Close()
+		var first listAdsResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &first))
+		require.NotEmpty(t, first.NextCursor)
 
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		var received usecase.ListAdsRequest
+		serve("?cursor="+first.NextCursor, func(_ context.Context, req usecase.ListAdsRequest) (usecase.AdPage, error) {
+			received = req
+			return usecase.AdPage{}, nil
+		})
+
+		assert.Equal(t, &next, received.After)
 	})
 
-	t.Run("returns 400 when max_price_cents is not a number", func(t *testing.T) {
-		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {
-			t.Fatal("usecase should not be called")
-			return nil, nil
+	for _, query := range []string{
+		"min_price_cents=not-a-number", "max_price_cents=abc", "min_price=abc", "max_price=1.999", "min_price=10&min_price_cents=1000",
+		"user_id=alice", "title=%00", "title=%ff", "limit=0", "limit=101", "limit=abc", "cursor=abc", "cursor=!",
+	} {
+		t.Run("returns 400 on "+query, func(t *testing.T) {
+			rec := serve("?"+query, func(context.Context, usecase.ListAdsRequest) (usecase.AdPage, error) {
+				t.Error("usecase should not be called")
+				return usecase.AdPage{}, nil
+			})
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Contains(t, rec.Body.String(), `"error"`)
 		})
-		defer srv.Close()
+	}
 
-		resp, err := http.Get(srv.URL + "/ads?max_price_cents=abc")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("returns 500 when the usecase errors", func(t *testing.T) {
-		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {
-			return nil, errors.New("db down")
+	t.Run("returns 500 without details when the usecase errors", func(t *testing.T) {
+		rec := serve("", func(context.Context, usecase.ListAdsRequest) (usecase.AdPage, error) {
+			return usecase.AdPage{}, errors.New("db down")
 		})
-		defer srv.Close()
 
-		resp, err := http.Get(srv.URL + "/ads")
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.JSONEq(t, `{"error":"internal error"}`, rec.Body.String())
 	})
 }

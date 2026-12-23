@@ -1,14 +1,16 @@
 package http
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
+	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/respond"
 )
 
 type createAdBody struct {
@@ -42,14 +44,13 @@ type createAdResponse struct {
 func handlerCreateAd(createAd usecase.CreateAdFunc) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		var body createAdBody
-		if err := decodeBody(r, &body); err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+		if !readBody(rw, r, &body) {
 			return
 		}
 
 		priceCents, err := body.priceCents()
 		if err != nil {
-			rw.WriteHeader(http.StatusBadRequest)
+			respond.Error(rw, http.StatusBadRequest, err.Error())
 			return
 		}
 
@@ -57,23 +58,26 @@ func handlerCreateAd(createAd usecase.CreateAdFunc) http.HandlerFunc {
 			Title:      body.Title,
 			PriceCents: priceCents,
 			PhotoURL:   body.PhotoURL,
-			OwnerID:    middleware.UserIDFromHeader(r),
+			OwnerID:    middleware.UserIDFromRequest(r),
 		})
 		if err != nil {
 			var quotaErr usecase.QuotaExceededError
 			if errors.As(err, &quotaErr) {
 				// Rounded up, so that a client waiting exactly this long is not refused again.
 				rw.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(quotaErr.RetryAfter.Seconds()))))
-				rw.WriteHeader(http.StatusTooManyRequests)
+				respond.Error(rw, http.StatusTooManyRequests, fmt.Sprintf("at most %d ads can be published per %.0f hours", usecase.MaxPublications, usecase.PublicationWindow.Hours()))
 				return
 			}
 
-			rw.WriteHeader(http.StatusInternalServerError)
+			if errors.Is(err, domain.ErrInvalidAd) {
+				respond.Error(rw, http.StatusBadRequest, err.Error())
+				return
+			}
+
+			internalError(rw, r, err)
 			return
 		}
 
-		rw.Header().Set("Content-Type", "application/json")
-		rw.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(rw).Encode(createAdResponse{ID: int64(adID)})
+		respond.JSON(rw, http.StatusCreated, createAdResponse{ID: int64(adID)})
 	}
 }
