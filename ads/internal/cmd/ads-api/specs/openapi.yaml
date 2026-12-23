@@ -105,6 +105,46 @@ paths:
         "500":
           description: Unexpected server error.
 
+  /ads/import:
+    post:
+      summary: Import several ads
+      description: Creates either all the ads or none of them. With an Idempotency-Key, the same import can be retried safely.
+      operationId: importAds
+      tags: [ads]
+      security:
+        - userID: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Unique identifier of the import, chosen by the client. Retrying with the same key and the same ads returns the ads already created.
+          schema:
+            type: string
+            maxLength: 255
+          example: 5f0c7a52-3a57-4c39-9d0e-0f0f4a1f3b1e
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportAdsBody"
+      responses:
+        "201":
+          description: Ads created, now or by a previous call with the same Idempotency-Key. Identifiers are in the order of the request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportAdsResponse"
+        "400":
+          description: Malformed body, unknown field, invalid price, or Idempotency-Key too long. No ad is created.
+        "401":
+          description: Missing Authorization header.
+        "413":
+          description: More than 1000 ads. No ad is created.
+        "422":
+          description: The Idempotency-Key was already used for different ads. No ad is created.
+        "500":
+          description: Unexpected server error. No ad is created, unless the connection was lost while committing.
+
   /ads/{adID}:
     get:
       summary: Get an ad by ID
@@ -245,6 +285,27 @@ components:
         photo_url:
           type: string
           example: https://example.com/bike.jpg
+
+    ImportAdsBody:
+      type: object
+      required: [ads]
+      properties:
+        ads:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/CreateAdBody"
+
+    ImportAdsResponse:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: [42, 43]
 
     CreateAdResponse:
       type: object

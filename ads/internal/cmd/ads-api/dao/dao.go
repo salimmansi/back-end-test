@@ -28,6 +28,10 @@ type DAO interface {
 // Tx is a Store scoped to an opened transaction.
 type Tx interface {
 	Store
+	// StartImport records an import, to be completed with FinishImport in the same transaction. If the key was already used, it returns the previous import instead of nil. A concurrent import with the same key waits for this transaction to end.
+	StartImport(ctx context.Context, key ImportKey, requestHash string) (*Import, error)
+	// FinishImport saves the ads created by an import recorded with StartImport.
+	FinishImport(ctx context.Context, key ImportKey, adIDs []domain.AdID) error
 	// Commit applies every change made through the transaction.
 	Commit() error
 	// Rollback discards every change made through the transaction. Calling it on an already committed transaction does nothing, so `defer func() { _ = tx.Rollback() }()` is a safe guard.
@@ -48,6 +52,19 @@ type CreateAdRequest struct {
 	PriceCents int64
 	PhotoURL   string
 	OwnerID    domain.UserID
+}
+
+// ImportKey identifies an import. Each user has their own idempotency keys.
+type ImportKey struct {
+	OwnerID        domain.UserID
+	IdempotencyKey string
+}
+
+// Import is an import already completed.
+type Import struct {
+	// RequestHash is a digest of the imported ads, used to detect a key reused for other ads.
+	RequestHash string
+	AdIDs       []domain.AdID
 }
 
 const (

@@ -64,6 +64,20 @@ curl -s -X DELETE http://localhost:8080/ads/1 \
   -H 'Authorization: 00000000-0000-0000-0000-000000000002'
 ```
 
+## Bulk import
+
+`POST /ads/import` creates up to 1000 ads in a single transaction: either all of them are created, or none.
+
+Send an `Idempotency-Key` header, unique per import, to retry safely when the response was lost: the same key with the same ads returns the ads already created instead of creating them again.
+
+```bash
+curl -s -X POST http://localhost:8080/ads/import \
+  -H 'Authorization: 00000000-0000-0000-0000-000000000001' \
+  -H 'Idempotency-Key: 5f0c7a52-3a57-4c39-9d0e-0f0f4a1f3b1e' \
+  -H 'Content-Type: application/json' \
+  -d '{"ads":[{"title":"Desk","price":80,"photo_url":"https://example.com/photos/desk.jpg"}]}'
+```
+
 ## Prices
 
 `price` is a decimal number of euros, with at most 2 decimals. Prices are stored and processed as integer cents.
@@ -92,3 +106,11 @@ To launch all the tests:
 ```shell
 go test ./...
 ```
+
+The integration tests are skipped unless `TEST_DATABASE_URL` points to a migrated database, for example the one of the Compose file:
+
+```shell
+TEST_DATABASE_URL='postgres://ads:ads@localhost:5432/ads?sslmode=disable' go test ./...
+```
+
+The SQL files in `migrations` are only applied when the database is created. After adding one, recreate it with `docker compose down -v`.

@@ -2,158 +2,107 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
-
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/usecase"
-	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/common/middleware"
 )
 
-func newImportAdsServer(fn usecase.CreateAdFunc) *httptest.Server {
-	mux := http.NewServeMux()
-	mux.Handle("POST /ads/import", middleware.RequireAuth(handlerImportAds(fn)))
-	return httptest.NewServer(mux)
-}
-
 func TestHandlerImportAds(t *testing.T) {
+	const validBody = `{"ads":[{"title":"bike","price":50,"photo_url":"u1"},{"title":"car","price_cents":200000,"photo_url":"u2"}]}`
+
+	// The requests go through NewRouter so that the route and its authentication are covered too.
+	serve := func(body string, headers map[string]string, importAds usecase.ImportAdsFunc) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/ads/import", strings.NewReader(body))
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+
+		rec := httptest.NewRecorder()
+		NewRouter(Usecases{ImportAds: importAds}).ServeHTTP(rec, req)
+
+		return rec
+	}
+
 	t.Run("returns 201 with all generated IDs on success", func(t *testing.T) {
-		ids := []domain.AdID{10, 11, 12}
-		call := 0
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			id := ids[call]
-			call++
-			return id, nil
-		})
-		defer srv.Close()
+		var received usecase.ImportAdsRequest
 
-		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
-			{Title: "car", PriceCents: new(int64(200000)), PhotoURL: "https://example.com/car.jpg"},
-		}}
-		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
-		defer resp.Body.Close()
+		rec := serve(validBody, map[string]string{"Authorization": "user-1", "Idempotency-Key": "key-1"},
+			func(_ context.Context, req usecase.ImportAdsRequest) ([]domain.AdID, error) {
+				received = req
+				return []domain.AdID{10, 11}, nil
+			})
 
-		assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-		var got importAdsResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
-		assert.Equal(t, []int64{10, 11, 12}, got.IDs)
-	})
-
-	t.Run("passes authenticated user ID as owner for every ad", func(t *testing.T) {
-		var received []usecase.CreateAdRequest
-		srv := newImportAdsServer(func(_ context.Context, req usecase.CreateAdRequest) (domain.AdID, error) {
-			received = append(received, req)
-			return domain.AdID(len(received)), nil
-		})
-		defer srv.Close()
-
-		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
-		}}
-		resp := postJSON(t, srv.URL+"/ads/import", body, "user-42")
-		defer resp.Body.Close()
-
-		require.Equal(t, http.StatusCreated, resp.StatusCode)
-		require.Len(t, received, 2)
-		assert.Equal(t, domain.UserID("user-42"), received[0].OwnerID)
-		assert.Equal(t, domain.UserID("user-42"), received[1].OwnerID)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"ids":[10,11]}`, rec.Body.String())
+		assert.Equal(t, usecase.ImportAdsRequest{
+			OwnerID:        "user-1",
+			IdempotencyKey: "key-1",
+			Ads: []usecase.ImportedAd{
+				{Title: "bike", PriceCents: 5000, PhotoURL: "u1"},
+				{Title: "car", PriceCents: 200000, PhotoURL: "u2"},
+			},
+		}, received)
 	})
 
 	t.Run("returns 201 with empty IDs when body has no ads", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			t.Fatal("usecase should not be called")
-			return 0, nil
-		})
-		defer srv.Close()
+		rec := serve(`{"ads":[]}`, map[string]string{"Authorization": "user-1"},
+			func(context.Context, usecase.ImportAdsRequest) ([]domain.AdID, error) { return nil, nil })
 
-		resp := postJSON(t, srv.URL+"/ads/import", importAdsBody{Ads: []createAdBody{}}, "user-1")
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusCreated, resp.StatusCode)
-
-		var got importAdsResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&got))
-		assert.Empty(t, got.IDs)
+		require.Equal(t, http.StatusCreated, rec.Code)
+		assert.JSONEq(t, `{"ids":[]}`, rec.Body.String())
 	})
 
-	t.Run("returns 401 when Authorization header is missing", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			t.Fatal("usecase should not be called")
-			return 0, nil
+	for name, tt := range map[string]struct {
+		err  error
+		want int
+	}{
+		"returns 413 when there are too many ads":     {err: fmt.Errorf("wrapped: %w", usecase.ErrTooManyAds), want: http.StatusRequestEntityTooLarge},
+		"returns 422 when the key was used elsewhere": {err: usecase.ErrIdempotencyKeyReused, want: http.StatusUnprocessableEntity},
+		"returns 500 on unexpected error":             {err: errors.New("db down"), want: http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := serve(validBody, map[string]string{"Authorization": "user-1"},
+				func(context.Context, usecase.ImportAdsRequest) ([]domain.AdID, error) { return nil, tt.err })
+
+			assert.Equal(t, tt.want, rec.Code)
+			assert.Empty(t, rec.Body.String())
 		})
-		defer srv.Close()
+	}
 
-		resp := postJSON(t, srv.URL+"/ads/import", importAdsBody{}, "")
-		defer resp.Body.Close()
+	for name, tt := range map[string]struct {
+		body    string
+		headers map[string]string
+		want    int
+	}{
+		"returns 401 when Authorization header is missing": {body: validBody, want: http.StatusUnauthorized},
+		"returns 400 on invalid body":                      {body: "", headers: map[string]string{"Authorization": "user-1"}, want: http.StatusBadRequest},
+		"returns 400 when one of the prices is missing": {
+			body:    `{"ads":[{"title":"bike","price":50,"photo_url":"u1"},{"title":"car","photo_url":"u2"}]}`,
+			headers: map[string]string{"Authorization": "user-1"},
+			want:    http.StatusBadRequest,
+		},
+		"returns 400 when the idempotency key is too long": {
+			body:    validBody,
+			headers: map[string]string{"Authorization": "user-1", "Idempotency-Key": strings.Repeat("k", maxIdempotencyKeyLength+1)},
+			want:    http.StatusBadRequest,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := serve(tt.body, tt.headers, func(context.Context, usecase.ImportAdsRequest) ([]domain.AdID, error) {
+				t.Error("usecase should not be called")
+				return nil, nil
+			})
 
-		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-	})
-
-	t.Run("returns 400 on invalid body", func(t *testing.T) {
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			t.Fatal("usecase should not be called")
-			return 0, nil
+			assert.Equal(t, tt.want, rec.Code)
 		})
-		defer srv.Close()
-
-		req, err := http.NewRequest(http.MethodPost, srv.URL+"/ads/import", nil)
-		require.NoError(t, err)
-		req.Header.Set("Authorization", "user-1")
-
-		resp, err := http.DefaultClient.Do(req)
-		require.NoError(t, err)
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("creates nothing when one of the prices is invalid", func(t *testing.T) {
-		srv := newImportAdsServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
-			t.Error("usecase should not be called")
-			return 0, nil
-		})
-		defer srv.Close()
-
-		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", Price: new(price(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PhotoURL: "https://example.com/scooter.jpg"},
-		}}
-		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	})
-
-	t.Run("returns 500 and stops on first usecase error", func(t *testing.T) {
-		call := 0
-		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
-			call++
-			if call == 2 {
-				return 0, errors.New("db down")
-			}
-			return domain.AdID(call), nil
-		})
-		defer srv.Close()
-
-		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
-			{Title: "car", PriceCents: new(int64(200000)), PhotoURL: "https://example.com/car.jpg"},
-		}}
-		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
-		defer resp.Body.Close()
-
-		assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-		assert.Equal(t, 2, call)
-	})
+	}
 }
