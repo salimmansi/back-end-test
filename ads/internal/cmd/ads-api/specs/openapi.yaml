@@ -37,16 +37,32 @@ paths:
           schema:
             type: string
           example: "00000000-0000-0000-0000-000000000001"
+        - name: min_price
+          in: query
+          description: Inclusive lower bound on the price, in euros with at most 2 decimals. 0 means no lower bound. Cannot be combined with min_price_cents.
+          schema:
+            type: number
+            minimum: 0
+          example: 50
         - name: min_price_cents
           in: query
+          deprecated: true
           description: Inclusive lower bound on the price (in cents). 0 means no lower bound.
           schema:
             type: integer
             format: int64
             minimum: 0
           example: 5000
+        - name: max_price
+          in: query
+          description: Inclusive upper bound on the price, in euros with at most 2 decimals. 0 means no upper bound. Cannot be combined with max_price_cents.
+          schema:
+            type: number
+            minimum: 0
+          example: 500
         - name: max_price_cents
           in: query
+          deprecated: true
           description: Inclusive upper bound on the price (in cents). 0 means no upper bound.
           schema:
             type: integer
@@ -83,7 +99,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CreateAdResponse"
         "400":
-          description: Malformed or unknown request body field.
+          description: Malformed body, unknown field, or invalid price.
         "401":
           description: Missing Authorization header.
         "500":
@@ -156,7 +172,7 @@ components:
   schemas:
     Ad:
       type: object
-      required: [id, title, price_cents, photo_url, user_id, created_at]
+      required: [id, title, price, price_cents, photo_url, user_id, created_at]
       properties:
         id:
           type: integer
@@ -165,10 +181,15 @@ components:
         title:
           type: string
           example: mountain bike
+        price:
+          type: number
+          description: Price in euros, with at most 2 decimals.
+          example: 150.00
         price_cents:
           type: integer
           format: int64
-          description: Price in euro cents.
+          deprecated: true
+          description: Price in euro cents. Use price instead.
           example: 15000
         photo_url:
           type: string
@@ -202,15 +223,24 @@ components:
 
     CreateAdBody:
       type: object
-      required: [title, price_cents, photo_url]
+      description: Exactly one of price and price_cents is expected.
+      required: [title, photo_url]
+      oneOf:
+        - required: [price]
+        - required: [price_cents]
       properties:
         title:
           type: string
           example: mountain bike
+        price:
+          type: number
+          description: Price in euros, with at most 2 decimals.
+          example: 150.00
         price_cents:
           type: integer
           format: int64
-          description: Price in euro cents.
+          deprecated: true
+          description: Price in euro cents. Use price instead.
           example: 15000
         photo_url:
           type: string

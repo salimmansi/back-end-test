@@ -3,7 +3,6 @@ package http
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.mpi-internal.com/leboncoin/backend-hiring-assessment/ads/internal/cmd/ads-api/domain"
@@ -11,8 +10,10 @@ import (
 )
 
 type listAdsItem struct {
-	ID         int64     `json:"id"`
-	Title      string    `json:"title"`
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	Price price  `json:"price"`
+	// Deprecated: PriceCents is kept for the clients that do not read Price yet.
 	PriceCents int64     `json:"price_cents"`
 	PhotoURL   string    `json:"photo_url"`
 	UserID     string    `json:"user_id"`
@@ -27,6 +28,7 @@ func adToListAdsItem(a domain.Ad) listAdsItem {
 	return listAdsItem{
 		ID:         int64(a.ID),
 		Title:      a.Title,
+		Price:      price(a.Price),
 		PriceCents: a.Price,
 		PhotoURL:   a.PhotoURL,
 		UserID:     a.UserID.String(),
@@ -47,24 +49,15 @@ func handlerListAds(listAds usecase.ListAdsFunc) http.HandlerFunc {
 			req.OwnerID = ownerID
 		}
 
-		if raw := q.Get("min_price_cents"); raw != "" {
-			v, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			req.MinPriceCents = v
+		var err error
+		if req.MinPriceCents, err = priceFilterCents(q, "min_price"); err != nil {
+			rw.WriteHeader(http.StatusBadRequest)
+			return
 		}
 
-		if raw := q.Get("max_price_cents"); raw != "" {
-			v, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				rw.WriteHeader(http.StatusBadRequest)
-				return
-			}
-
-			req.MaxPriceCents = v
+		if req.MaxPriceCents, err = priceFilterCents(q, "max_price"); err != nil {
+			rw.WriteHeader(http.StatusBadRequest)
+			return
 		}
 
 		ads, err := listAds(r.Context(), req)

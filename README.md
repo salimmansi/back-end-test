@@ -39,7 +39,7 @@ There are 2 entities in this sample:
 |--------|---------------|------|-----------------------------------------------------------------------------------|
 | `POST` | `/ads`        | yes | Create an ad                                                                      |
 | `GET` | `/ads/{id}`   | no | Get a single ad                                                                   |
-| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price_cents`, `max_price_cents`) |
+| `GET` | `/ads`        | no | List ads (filterable by `title`, `user_id`, `min_price`, `max_price`)             |
 | `DELETE` | `/ads/{id}` | yes | Delete an ad (owner only)                                                         |
 | `POST` | `/ads/import` | yes | Bulk ad import                                                                    |
 
@@ -48,7 +48,7 @@ There are 2 entities in this sample:
 curl -s -v http://localhost:8080/health
 
 # List ads (with optional filters)
-curl -s 'http://localhost:8080/ads?title=bike&min_price_cents=1000'
+curl -s 'http://localhost:8080/ads?title=bike&min_price=10'
 
 # Get a single ad
 curl -s http://localhost:8080/ads/1
@@ -57,12 +57,23 @@ curl -s http://localhost:8080/ads/1
 curl -s -X POST http://localhost:8080/ads \
   -H 'Authorization: 00000000-0000-0000-0000-000000000001' \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Mountain bike","price_cents":12000,"photo_url":"https://example.com/photos/bike.jpg"}'
+  -d '{"title":"Mountain bike","price":120.00,"photo_url":"https://example.com/photos/bike.jpg"}'
 
 # Delete an ad (only its owner can)
 curl -s -X DELETE http://localhost:8080/ads/1 \
   -H 'Authorization: 00000000-0000-0000-0000-000000000002'
 ```
+
+## Prices
+
+`price` is a decimal number of euros, with at most 2 decimals. Prices are stored and processed as integer cents.
+
+`price_cents` (and the `min_price_cents` / `max_price_cents` filters) is **deprecated** but still supported, since renaming it at once would break the mobile apps already installed:
+
+- responses contain both `price` and `price_cents`;
+- requests accept either one, but not both.
+
+It can be removed once the web app and every supported mobile version use `price`.
 
 ## Authentication
 

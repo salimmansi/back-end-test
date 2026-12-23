@@ -46,6 +46,7 @@ func TestHandlerListAds(t *testing.T) {
 		require.Len(t, got.Ads, 2)
 		assert.Equal(t, int64(1), got.Ads[0].ID)
 		assert.Equal(t, "bike", got.Ads[0].Title)
+		assert.Equal(t, price(5000), got.Ads[0].Price)
 		assert.Equal(t, int64(5000), got.Ads[0].PriceCents)
 		assert.Equal(t, int64(2), got.Ads[1].ID)
 	})
@@ -85,6 +86,38 @@ func TestHandlerListAds(t *testing.T) {
 		assert.Equal(t, int64(1000), received.MinPriceCents)
 		assert.Equal(t, int64(50000), received.MaxPriceCents)
 	})
+
+	t.Run("accepts price filters in euros", func(t *testing.T) {
+		var received usecase.ListAdsRequest
+		srv := newListAdsServer(func(_ context.Context, req usecase.ListAdsRequest) ([]domain.Ad, error) {
+			received = req
+			return nil, nil
+		})
+		defer srv.Close()
+
+		resp, err := http.Get(srv.URL + "/ads?min_price=10.29&max_price=500")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, usecase.ListAdsRequest{MinPriceCents: 1029, MaxPriceCents: 50000}, received)
+	})
+
+	for _, query := range []string{"min_price=abc", "max_price=1.999", "min_price=10&min_price_cents=1000"} {
+		t.Run("returns 400 on "+query, func(t *testing.T) {
+			srv := newListAdsServer(func(context.Context, usecase.ListAdsRequest) ([]domain.Ad, error) {
+				t.Error("usecase should not be called")
+				return nil, nil
+			})
+			defer srv.Close()
+
+			resp, err := http.Get(srv.URL + "/ads?" + query)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		})
+	}
 
 	t.Run("returns 400 when min_price_cents is not a number", func(t *testing.T) {
 		srv := newListAdsServer(func(_ context.Context, _ usecase.ListAdsRequest) ([]domain.Ad, error) {

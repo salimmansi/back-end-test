@@ -34,9 +34,9 @@ func TestHandlerImportAds(t *testing.T) {
 		defer srv.Close()
 
 		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: 8000, PhotoURL: "https://example.com/scooter.jpg"},
-			{Title: "car", PriceCents: 200000, PhotoURL: "https://example.com/car.jpg"},
+			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
+			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
+			{Title: "car", PriceCents: new(int64(200000)), PhotoURL: "https://example.com/car.jpg"},
 		}}
 		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
 		defer resp.Body.Close()
@@ -57,8 +57,8 @@ func TestHandlerImportAds(t *testing.T) {
 		defer srv.Close()
 
 		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: 8000, PhotoURL: "https://example.com/scooter.jpg"},
+			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
+			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
 		}}
 		resp := postJSON(t, srv.URL+"/ads/import", body, "user-42")
 		defer resp.Body.Close()
@@ -117,6 +117,23 @@ func TestHandlerImportAds(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
 
+	t.Run("creates nothing when one of the prices is invalid", func(t *testing.T) {
+		srv := newImportAdsServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
+			t.Error("usecase should not be called")
+			return 0, nil
+		})
+		defer srv.Close()
+
+		body := importAdsBody{Ads: []createAdBody{
+			{Title: "bike", Price: new(price(5000)), PhotoURL: "https://example.com/bike.jpg"},
+			{Title: "scooter", PhotoURL: "https://example.com/scooter.jpg"},
+		}}
+		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
 	t.Run("returns 500 and stops on first usecase error", func(t *testing.T) {
 		call := 0
 		srv := newImportAdsServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
@@ -129,9 +146,9 @@ func TestHandlerImportAds(t *testing.T) {
 		defer srv.Close()
 
 		body := importAdsBody{Ads: []createAdBody{
-			{Title: "bike", PriceCents: 5000, PhotoURL: "https://example.com/bike.jpg"},
-			{Title: "scooter", PriceCents: 8000, PhotoURL: "https://example.com/scooter.jpg"},
-			{Title: "car", PriceCents: 200000, PhotoURL: "https://example.com/car.jpg"},
+			{Title: "bike", PriceCents: new(int64(5000)), PhotoURL: "https://example.com/bike.jpg"},
+			{Title: "scooter", PriceCents: new(int64(8000)), PhotoURL: "https://example.com/scooter.jpg"},
+			{Title: "car", PriceCents: new(int64(200000)), PhotoURL: "https://example.com/car.jpg"},
 		}}
 		resp := postJSON(t, srv.URL+"/ads/import", body, "user-1")
 		defer resp.Body.Close()

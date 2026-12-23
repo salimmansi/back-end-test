@@ -42,7 +42,7 @@ func postJSON(t *testing.T, url string, body any, authHeader string) *http.Respo
 func TestHandlerCreateAd(t *testing.T) {
 	validBody := createAdBody{
 		Title:      "mountain bike",
-		PriceCents: 15000,
+		PriceCents: new(int64(15000)),
 		PhotoURL:   "https://example.com/bike.jpg",
 	}
 
@@ -112,6 +112,49 @@ func TestHandlerCreateAd(t *testing.T) {
 
 		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
+
+	for name, tt := range map[string]struct {
+		body string
+		want int64
+	}{
+		"accepts a price in euros":           {body: `{"title":"bike","price":150.29,"photo_url":"u"}`, want: 15029},
+		"accepts the deprecated price_cents": {body: `{"title":"bike","price_cents":15029,"photo_url":"u"}`, want: 15029},
+		"accepts a free ad":                  {body: `{"title":"bike","price":0,"photo_url":"u"}`, want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var received usecase.CreateAdRequest
+			srv := newCreateAdServer(func(_ context.Context, req usecase.CreateAdRequest) (domain.AdID, error) {
+				received = req
+				return 1, nil
+			})
+			defer srv.Close()
+
+			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(tt.body), "user-1")
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusCreated, resp.StatusCode)
+			assert.Equal(t, tt.want, received.PriceCents)
+		})
+	}
+
+	for name, body := range map[string]string{
+		"returns 400 when both prices are given":        `{"title":"bike","price":150,"price_cents":15000,"photo_url":"u"}`,
+		"returns 400 when no price is given":            `{"title":"bike","photo_url":"u"}`,
+		"returns 400 when price has more than 2 digits": `{"title":"bike","price":150.555,"photo_url":"u"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newCreateAdServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
+				t.Error("usecase should not be called")
+				return 0, nil
+			})
+			defer srv.Close()
+
+			resp := postJSON(t, srv.URL+"/ads", json.RawMessage(body), "user-1")
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		})
+	}
 
 	t.Run("returns 500 when the usecase errors", func(t *testing.T) {
 		srv := newCreateAdServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {
