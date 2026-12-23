@@ -12,6 +12,8 @@ type Store interface {
 	CreateAd(ctx context.Context, req CreateAdRequest) (domain.AdID, error)
 	// GetAdByID returns a single ad, or ErrNotFound.
 	GetAdByID(ctx context.Context, id domain.AdID) (domain.Ad, error)
+	// DeleteAd permanently deletes an ad owned by the given user. It returns ErrNotFound when no ad matches both the identifier and the owner.
+	DeleteAd(ctx context.Context, id domain.AdID, ownerID domain.UserID) error
 	// SearchAds returns all ads matching the filters.
 	SearchAds(ctx context.Context, req SearchAdsRequest) ([]domain.Ad, error)
 }
