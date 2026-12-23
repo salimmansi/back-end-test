@@ -15,6 +15,10 @@ type Config struct {
 	IdentityURL string
 	// IdentityTimeout bounds every call to the identity service.
 	IdentityTimeout time.Duration
+	// UserCacheSize is the maximum number of users kept in memory.
+	UserCacheSize int
+	// UserCacheTTL is how long a user is kept in memory, hence the longest time a nickname change takes to show.
+	UserCacheTTL time.Duration
 }
 
 // Load reads the configuration from the environment.
@@ -23,7 +27,9 @@ func Load() Config {
 		HTTPAddr:        text("HTTP_ADDR", ":8080"),
 		DatabaseURL:     text("DATABASE_URL", "postgres://ads:ads@localhost:5432/ads?sslmode=disable"),
 		IdentityURL:     text("IDENTITY_URL", "http://localhost:8081"),
-		IdentityTimeout: duration("IDENTITY_TIMEOUT", 2*time.Second),
+		IdentityTimeout: duration("IDENTITY_TIMEOUT", 500*time.Millisecond),
+		UserCacheSize:   10_000,
+		UserCacheTTL:    duration("USER_CACHE_TTL", 5*time.Minute),
 	}
 }
 
