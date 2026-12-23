@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Start the stack
+        run: docker compose up -d --build --wait
+
+      - name: Test
+        run: go test -race ./...
+        env:
+          TEST_DATABASE_URL: postgres://ads:ads@localhost:5432/ads?sslmode=disable
+
+      - name: Check that the API answers
+        run: curl --fail --silent --show-error http://localhost:8080/ads/1
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs
