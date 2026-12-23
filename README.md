@@ -64,6 +64,13 @@ curl -s -X DELETE http://localhost:8080/ads/1 \
   -H 'Authorization: 00000000-0000-0000-0000-000000000002'
 ```
 
+## Publication quota
+
+A user can create at most 5 ads per rolling 24 hours through `POST /ads`. Beyond that, the API answers `429` with a `Retry-After` header, in seconds.
+
+- Deleting an ad does not give its slot back.
+- The bulk import neither uses the quota nor is limited by it.
+
 ## Bulk import
 
 `POST /ads/import` creates up to 1000 ads in a single transaction: either all of them are created, or none.

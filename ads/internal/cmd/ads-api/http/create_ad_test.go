@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -155,6 +156,19 @@ func TestHandlerCreateAd(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		})
 	}
+
+	t.Run("returns 429 with Retry-After when the quota is exceeded", func(t *testing.T) {
+		srv := newCreateAdServer(func(context.Context, usecase.CreateAdRequest) (domain.AdID, error) {
+			return 0, usecase.QuotaExceededError{RetryAfter: 90*time.Second + time.Millisecond}
+		})
+		defer srv.Close()
+
+		resp := postJSON(t, srv.URL+"/ads", validBody, "user-1")
+		defer resp.Body.Close()
+
+		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+		assert.Equal(t, "91", resp.Header.Get("Retry-After"))
+	})
 
 	t.Run("returns 500 when the usecase errors", func(t *testing.T) {
 		srv := newCreateAdServer(func(_ context.Context, _ usecase.CreateAdRequest) (domain.AdID, error) {

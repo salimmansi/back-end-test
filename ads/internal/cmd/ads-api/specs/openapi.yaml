@@ -102,6 +102,13 @@ paths:
           description: Malformed body, unknown field, or invalid price.
         "401":
           description: Missing Authorization header.
+        "429":
+          description: The user already created 5 ads through this endpoint in the last 24 hours. Imported ads do not count, and deleting an ad does not give its slot back.
+          headers:
+            Retry-After:
+              description: Seconds to wait before the next ad can be created.
+              schema:
+                type: integer
         "500":
           description: Unexpected server error.
 
